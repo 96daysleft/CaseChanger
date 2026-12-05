@@ -4,34 +4,24 @@ import { caseTypes } from '../../transformCase.js';
 
 const EXT_ID = '96daysleft.case-changer-context';
 
-async function withEditor(initial: string): Promise<vscode.TextEditor> {
-  const doc = await vscode.workspace.openTextDocument({ content: initial, language: 'plaintext' });
-  const editor = await vscode.window.showTextDocument(doc);
+async function openEditor(content: string): Promise<vscode.TextEditor> {
+  const doc = await vscode.workspace.openTextDocument({ content, language: 'plaintext' });
+  return vscode.window.showTextDocument(doc);
+}
+
+// Opens an editor with the whole document selected.
+async function withEditor(content: string): Promise<vscode.TextEditor> {
+  const editor = await openEditor(content);
   editor.selection = new vscode.Selection(
-    doc.positionAt(0),
-    doc.positionAt(initial.length),
+    editor.document.positionAt(0),
+    editor.document.positionAt(content.length),
   );
   return editor;
 }
 
-// The command applies its edit asynchronously without awaiting, so wait for the change event.
-async function waitForText(doc: vscode.TextDocument, expected: string, timeoutMs = 5000): Promise<void> {
-  if (doc.getText() === expected) {
-    return;
-  }
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      subscription.dispose();
-      reject(new Error(`Timed out waiting for document text to become ${JSON.stringify(expected)}, got ${JSON.stringify(doc.getText())}`));
-    }, timeoutMs);
-    const subscription = vscode.workspace.onDidChangeTextDocument(e => {
-      if (e.document === doc && doc.getText() === expected) {
-        clearTimeout(timer);
-        subscription.dispose();
-        resolve();
-      }
-    });
-  });
+function select(editor: vscode.TextEditor, ...ranges: [number, number][]): void {
+  const doc = editor.document;
+  editor.selections = ranges.map(([start, end]) => new vscode.Selection(doc.positionAt(start), doc.positionAt(end)));
 }
 
 suite('Extension Test Suite', () => {
@@ -59,12 +49,43 @@ suite('Extension Test Suite', () => {
   test('constant command transforms the selection', async () => {
     const editor = await withEditor('hello world');
     await vscode.commands.executeCommand('extension.changeCase.constant');
-    await waitForText(editor.document, 'HELLO_WORLD');
+    assert.strictEqual(editor.document.getText(), 'HELLO_WORLD');
   });
 
   test('upper command transforms the selection', async () => {
     const editor = await withEditor('hello world');
     await vscode.commands.executeCommand('extension.changeCase.upper');
-    await waitForText(editor.document, 'HELLO WORLD');
+    assert.strictEqual(editor.document.getText(), 'HELLO WORLD');
+  });
+
+  test('multi-line selection converts each line and keeps indented blank lines', async () => {
+    const editor = await withEditor('foo bar\n    \n  baz qux');
+    await vscode.commands.executeCommand('extension.changeCase.camel');
+    assert.strictEqual(editor.document.getText(), 'fooBar\n    \n  bazQux');
+  });
+
+  test('multiple cursors convert each selection, including multi-line ones', async () => {
+    const text = 'foo bar\nbaz qux\nkeep me\nlast one';
+    const editor = await openEditor(text);
+    // Selection 1: first two lines (with the newline after line 2). Selection 2: "last one".
+    select(editor, [0, 16], [text.indexOf('last'), text.length]);
+    await vscode.commands.executeCommand('extension.changeCase.snake');
+    assert.strictEqual(editor.document.getText(), 'foo_bar\nbaz_qux\nkeep me\nlast_one');
+  });
+
+  test('empty selection converts the word under the cursor', async () => {
+    const editor = await openEditor('first helloWorld last');
+    select(editor, [8, 8]);
+    await vscode.commands.executeCommand('extension.changeCase.snake');
+    assert.strictEqual(editor.document.getText(), 'first hello_world last');
+  });
+
+  test('a single undo reverts the whole change', async () => {
+    const editor = await openEditor('foo bar\nbaz qux');
+    select(editor, [0, 3], [8, 11]);
+    await vscode.commands.executeCommand('extension.changeCase.upper');
+    assert.strictEqual(editor.document.getText(), 'FOO bar\nBAZ qux');
+    await vscode.commands.executeCommand('undo');
+    assert.strictEqual(editor.document.getText(), 'foo bar\nbaz qux');
   });
 });

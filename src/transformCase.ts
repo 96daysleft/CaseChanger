@@ -1,54 +1,59 @@
 import * as cases from "change-case";
 
 export const caseTypes = {
-    upper:'upper',
-    lower:'lower',
+    upper: 'upper',
+    lower: 'lower',
     camel: 'camel',
     capital: 'capital',
     constant: 'constant',
     dot: 'dot',
-    none:'none',
+    none: 'none',
     kebab: 'kebab',
     pascal: 'pascal',
     sentence: 'sentence',
     snake: 'snake',
+} as const;
+
+export type CaseType = keyof typeof caseTypes;
+
+const changeCaseFunctions: Record<CaseType, (text: string) => string> = {
+    upper: text => text.toUpperCase(),
+    lower: text => text.toLowerCase(),
+    camel: cases.camelCase,
+    capital: cases.capitalCase,
+    constant: cases.constantCase,
+    dot: cases.dotCase,
+    kebab: cases.kebabCase,
+    none: cases.noCase,
+    pascal: cases.pascalCase,
+    sentence: cases.sentenceCase,
+    snake: cases.snakeCase,
 };
-  
-function upper(text:string){
-    return text.toUpperCase();
+
+// Converts a single line, keeping its leading and trailing whitespace untouched.
+function transformLine(line: string, convert: (text: string) => string): string {
+    const match = /^(\s*)(.*?)(\s*)$/s.exec(line);
+    if (!match || match[2] === '') {
+        // Empty or whitespace-only: nothing to convert.
+        return line;
+    }
+    const [, leading, content, trailing] = match;
+    return `${leading}${convert(content)}${trailing}`;
 }
-  
-function lower(text:string){
-    return text.toLowerCase();
-}
 
-
-const changeCaseFunctions = [
-    { name: caseTypes.upper,  func:upper },
-    { name: caseTypes.lower, func:lower },
-    { name: caseTypes.camel, func: cases.camelCase},
-    { name: caseTypes.capital, func: cases.capitalCase},
-    { name: caseTypes.constant, func: cases.constantCase},
-    { name: caseTypes.dot, func: cases.dotCase},
-    { name: caseTypes.kebab, func: cases.kebabCase},
-    { name: caseTypes.none, func:cases.noCase },
-    { name: caseTypes.pascal, func:cases.pascalCase},
-    { name: caseTypes.sentence, func: cases.sentenceCase},
-    { name: caseTypes.snake, func:cases.snakeCase},
-];
-  
-
-  
-export function transformCase(selectedText:string, caseType:string){
-    const changeCaseFunction = changeCaseFunctions.filter(c => c.name === caseType)[0];
-
-    if (!changeCaseFunction) {
+/**
+ * Converts the case of `text`. Each line is converted on its own, so line breaks
+ * (\n, \r\n, \r) and each line's surrounding whitespace are preserved.
+ */
+export function transformCase(text: string, caseType: CaseType): string {
+    if (!Object.hasOwn(changeCaseFunctions, caseType)) {
         throw new Error(`Case type ${caseType} not found`);
     }
+    const convert = changeCaseFunctions[caseType];
 
-    const leadingWhitespace = selectedText.match(/^[ \t]*/)?.[0] || '';
-    const trailingWhitespace = selectedText.match(/[ \t]*$/)?.[0] || '';
-    const convertedText = changeCaseFunction.func(selectedText.trim());
-    
-    return `${leadingWhitespace}${convertedText}${trailingWhitespace}`;
+    // The capture group keeps the line breaks in the split result at odd indexes.
+    return text
+        .split(/(\r\n|\r|\n)/)
+        .map((part, index) => (index % 2 === 1 ? part : transformLine(part, convert)))
+        .join('');
 }

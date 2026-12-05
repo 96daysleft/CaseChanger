@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { transformCase, caseTypes } from '../../transformCase.js';
+import { transformCase, caseTypes, CaseType } from '../../transformCase.js';
 
 suite('transformCase', () => {
   test('upper converts to uppercase', () => {
@@ -59,6 +59,35 @@ suite('transformCase', () => {
   });
 
   test('throws for an unknown case type', () => {
-    assert.throws(() => transformCase('hello', 'not-a-real-case'), /Case type not-a-real-case not found/);
+    assert.throws(() => transformCase('hello', 'not-a-real-case' as CaseType), /Case type not-a-real-case not found/);
+  });
+
+  test("whitespace-only input is left unchanged, not doubled", () => {
+    assert.strictEqual(transformCase("    ", caseTypes.upper), "    ");
+    assert.strictEqual(transformCase("\t \t", caseTypes.camel), "\t \t");
+  });
+
+  test("preserves a trailing newline", () => {
+    assert.strictEqual(transformCase("hello\n", caseTypes.upper), "HELLO\n");
+  });
+
+  test("preserves CRLF and CR line endings", () => {
+    assert.strictEqual(transformCase("hello world\r\nfoo bar\r\n", caseTypes.snake), "hello_world\r\nfoo_bar\r\n");
+    assert.strictEqual(transformCase("hello\r", caseTypes.snake), "hello\r");
+  });
+
+  test("converts each line separately instead of merging lines", () => {
+    assert.strictEqual(transformCase("foo bar\nbaz qux", caseTypes.camel), "fooBar\nbazQux");
+  });
+
+  test("keeps per-line indentation and indented blank lines", () => {
+    assert.strictEqual(
+      transformCase("  foo bar\n    \n\tbaz qux  ", caseTypes.kebab),
+      "  foo-bar\n    \n\tbaz-qux  ",
+    );
+  });
+
+  test("handles empty lines and a leading newline", () => {
+    assert.strictEqual(transformCase("\nfoo bar\n\nbaz", caseTypes.pascal), "\nFooBar\n\nBaz");
   });
 });
